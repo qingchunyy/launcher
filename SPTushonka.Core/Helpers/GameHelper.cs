@@ -363,7 +363,6 @@ public class GameHelper
         var files = new[]
         {
             GetFileForCleanup("BattlEye"),
-            GetFileForCleanup("Logs"),
             GetFileForCleanup("ConsistencyInfo"),
             GetFileForCleanup("EscapeFromTarkov_BE.exe"),
             GetFileForCleanup("Uninstall.exe"),
