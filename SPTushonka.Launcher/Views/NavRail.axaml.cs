@@ -18,7 +18,6 @@ public partial class NavRail : UserControl
 
     public event Action? ServersRequested;
     public event Action? SettingsRequested;
-    public event Action? InfoRequested;
 
     private string ServerAddress => _state.SelectedServer?.IpAddress ?? "";
 
@@ -33,7 +32,6 @@ public partial class NavRail : UserControl
 
         ServersButton.IsEnabled = _state.AllowNavigation;
         SettingsButton.IsEnabled = _state.AllowNavigation;
-        InfoButton.IsEnabled = _state.AllowNavigation;
     }
 
     private void OnServers(object? sender, RoutedEventArgs e)
@@ -44,11 +42,6 @@ public partial class NavRail : UserControl
     private void OnSettings(object? sender, RoutedEventArgs e)
     {
         SettingsRequested?.Invoke();
-    }
-
-    private void OnInfo(object? sender, RoutedEventArgs e)
-    {
-        InfoRequested?.Invoke();
     }
 
     private void OnSic(object? sender, RoutedEventArgs e)

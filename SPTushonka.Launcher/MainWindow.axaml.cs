@@ -57,7 +57,6 @@ public partial class MainWindow : Window
 
         Rail.ServersRequested += () => ShowServerPage();
         Rail.SettingsRequested += () => ShowSettings();
-        Rail.InfoRequested += () => ShowInfo();
         _state.OnStateChanged += () => Dispatcher.UIThread.Post(RefreshShell);
 
         Opened += OnOpened;
@@ -230,11 +229,6 @@ public partial class MainWindow : Window
         settings.LocaleChanged += () => ShowSettings();
         settings.BackgroundChanged += RebuildBackdrop;
         Show(settings, LauncherPage.Settings);
-    }
-
-    private void ShowInfo()
-    {
-        Show(new InfoView(), LauncherPage.Info);
     }
 
     // The rail's server button returns to wherever the session is

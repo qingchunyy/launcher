@@ -6,7 +6,6 @@ public enum LauncherPage
     Profiles,
     Profile,
     Settings,
-    Info,
 }
 
 /// <summary>
@@ -28,7 +27,6 @@ public class WindowTitle(LocaleHelper localeHelper, StateHelper stateHelper)
             LauncherPage.Profiles => WithServer(localeHelper.Get("profiles")),
             LauncherPage.Profile => WithServer(ProfileLabel()),
             LauncherPage.Settings => [localeHelper.Get("settings")],
-            LauncherPage.Info => [localeHelper.Get("info")],
             _ => [localeHelper.Get("servers")],
         };
 
