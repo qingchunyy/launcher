@@ -2,6 +2,8 @@
 
 public record LauncherSettings
 {
+    public const string SystemLanguageTag = "system";
+
     /// <summary>User-added servers only. The locked local server comes from <see cref="Server.Local"/>.</summary>
     public List<Server> Servers { get; set; } = [];
 
@@ -40,7 +42,8 @@ public record LauncherSettings
 
     public List<string> ExcludeFromCleanup { get; set; } = new();
 
-    public string Language { get; set; } = "en";
+    /// <summary>The preferred locale tag, or <see cref="SystemLanguageTag"/> to follow the system UI language.</summary>
+    public string Language { get; set; } = SystemLanguageTag;
 
     public LinuxSettings LinuxSettings { get; set; } = new();
 

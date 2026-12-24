@@ -22,6 +22,18 @@ public class LocaleHelper
         ["zh-hant"] = "zh-TW",
     };
 
+    // Map system cultures to the appropriate translation when their exact tags are not available
+    private static readonly Dictionary<string, string> SystemLocaleTags = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["nb"] = "no-NO",
+        ["nb-no"] = "no-NO",
+        ["nn"] = "no-NO",
+        ["nn-no"] = "no-NO",
+        ["zh-hk"] = "zh-TW",
+        ["zh-mo"] = "zh-TW",
+        ["zh-sg"] = "zh-cn",
+    };
+
     private readonly Lock _lock = new();
     private readonly ILogger<LocaleHelper> _logger;
     private readonly ConfigHelper _configHelper;
@@ -144,12 +156,13 @@ public class LocaleHelper
     public void SetLocale(string locale)
     {
         ApplyLocale(locale);
-        _configHelper.SetLocale(_selectedTag);
+        var preference = IsSystemLocale(locale) ? LauncherSettings.SystemLanguageTag : _selectedTag;
+        _configHelper.SetLocale(preference);
     }
 
     private void ApplyLocale(string locale)
     {
-        var tag = LegacyTags.GetValueOrDefault(locale, locale);
+        var tag = IsSystemLocale(locale) ? ResolveSystemLocale() : LegacyTags.GetValueOrDefault(locale, locale);
 
         if (!_locales.TryGetValue(tag, out var resolved))
         {
@@ -165,6 +178,47 @@ public class LocaleHelper
         {
             _reportedKeys.Clear();
         }
+    }
+
+    private static bool IsSystemLocale(string locale)
+    {
+        return string.Equals(locale, LauncherSettings.SystemLanguageTag, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private string ResolveSystemLocale()
+    {
+        var systemCulture = CultureInfo.CurrentUICulture;
+        _logger.LogDebug("System UI locale: {locale}", systemCulture.Name);
+
+        // Check the full culture first, then its parents (for example en-US -> en)
+        for (var culture = systemCulture; !string.IsNullOrEmpty(culture.Name); culture = culture.Parent)
+        {
+            var tag = SystemLocaleTags.GetValueOrDefault(culture.Name, culture.Name);
+            tag = LegacyTags.GetValueOrDefault(tag, tag);
+            if (_locales.ContainsKey(tag))
+            {
+                return tag;
+            }
+        }
+
+        // Use the only translation for this language; ambiguous languages such as pt or zh fall back instead
+        var language = systemCulture.TwoLetterISOLanguageName;
+        var matchingLocales = _locales.Keys.Where(tag =>
+                string.Equals(tag, language, StringComparison.OrdinalIgnoreCase)
+                || tag.StartsWith($"{language}-", StringComparison.OrdinalIgnoreCase)
+            )
+            .ToList();
+        if (matchingLocales.Count == 1)
+        {
+            return matchingLocales[0];
+        }
+
+        _logger.LogWarning(
+            "System locale \"{locale}\" is not available, falling back to \"{fallback}\"",
+            systemCulture.Name,
+            FallbackLocaleTag
+        );
+        return FallbackLocaleTag;
     }
 
     /// <summary>

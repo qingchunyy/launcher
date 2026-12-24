@@ -58,8 +58,9 @@ public partial class SettingsView : UserControl
         UpdateCloseToTrayAvailability();
 
         var locales = _locale.GetAvailableLocales().Select(l => new LocaleOption(l.Key, l.Value)).ToList();
+        locales.Insert(0, new LocaleOption(LauncherSettings.SystemLanguageTag, _locale.Get("setting_option_follow_system")));
         Language.ItemsSource = locales;
-        Language.SelectedItem = locales.FirstOrDefault(l => l.Tag == settings.Language);
+        Language.SelectedItem = locales.FirstOrDefault(l => string.Equals(l.Tag, settings.Language, StringComparison.OrdinalIgnoreCase));
 
         GamePath.Text = _config.GetGamePath();
         GamePath.PropertyChanged += OnGamePathPropertyChanged;
@@ -128,7 +129,6 @@ public partial class SettingsView : UserControl
         }
 
         _locale.SetLocale(option.Tag);
-        _config.SetLocale(option.Tag);
         LocaleChanged?.Invoke();
     }
 

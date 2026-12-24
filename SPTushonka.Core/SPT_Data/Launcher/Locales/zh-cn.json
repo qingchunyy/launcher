@@ -63,6 +63,7 @@
   "profile_card_status_invalid": "无效",
   "setting_option_background": "使用背景图片",
   "setting_option_language": "语言",
+  "setting_option_follow_system": "跟随系统",
   "setting_load_live": "加载线上设置",
   "setting_clear_game": "清除游戏设置",
   "setting_clean_temp": "清理临时文件",
