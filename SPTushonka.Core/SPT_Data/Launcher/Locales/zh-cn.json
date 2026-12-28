@@ -235,5 +235,12 @@
   "profile_page_task_4_fail": "无法获取 Bundle",
   "game_helper_error_9": "获取 Bundle 失败",
   "game_helper_error_10": "已安装的游戏版本为 {0}，但此 SPT 版本需要 {1}",
-  "game_helper_error_11": "文件 {0} 不属于游戏版本 {1}。请从线上游戏目录重新复制该文件"
+  "game_helper_error_11": "文件 {0} 不属于游戏版本 {1}。请从线上游戏目录重新复制该文件",
+  "game_helper_error_12": "游戏文件夹中缺少 version.dll。杀毒软件会将其删除，请在杀毒软件的隔离区中查找，将该文件夹添加为例外，然后重新安装 SPT",
+  "game_helper_error_13": "游戏文件夹中的 version.dll 不是 SPT 加载器。请重新安装 SPT",
+  "game_helper_error_14": "无法写入 {0}。这通常是由杀毒软件导致的，请将游戏文件夹添加为例外，然后重试",
+  "game_helper_error_15": "智能应用控制已开启并阻止了 SPT。请在 Windows 安全中心的“应用和浏览器控制”中将其关闭，然后重启电脑",
+  "game_helper_error_16": "游戏已关闭，因为 SPT 的加载器从未运行。杀毒软件或智能应用控制阻止了 version.dll，请将游戏文件夹添加为例外",
+  "game_helper_error_17": "游戏启动时，Windows 阻止了 {0}。智能应用控制会对未签名的文件执行此操作，请在 Windows 安全中心的“应用和浏览器控制”中将其关闭",
+  "game_helper_error_18": "Microsoft Defender 已将游戏文件夹中的 {0} 识别为 {1} 并删除。请在 Windows 安全中心中将该文件夹添加为例外，然后重新安装 SPT"
 }
