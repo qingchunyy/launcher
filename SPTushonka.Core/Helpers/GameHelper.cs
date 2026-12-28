@@ -1,5 +1,7 @@
 ﻿using System.Diagnostics;
+using System.Diagnostics.Eventing.Reader;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
 using SPTarkov.Core.Configuration;
@@ -13,6 +15,18 @@ namespace SPTarkov.Core.Helpers;
 
 public class GameHelper
 {
+    private const string LoaderProductName = "Single Player Tushonka";
+    private const string SmartAppControlKey = @"SYSTEM\CurrentControlSet\Control\CI\Policy";
+    private const string SmartAppControlValue = "VerifiedAndReputablePolicyState";
+    private const int SmartAppControlEnforced = 1;
+    private const string CodeIntegrityLog = "Microsoft-Windows-CodeIntegrity/Operational";
+    private const int CodeIntegrityBlockEvent = 3077;
+    private const int CodeIntegrityEventsToRead = 50;
+    private const string DefenderLog = "Microsoft-Windows-Windows Defender/Operational";
+    private const int DefenderActionEvent = 1117;
+    private const int DefenderEventsToRead = 200;
+    private const string DefenderFilePrefix = "file:_";
+
     private readonly ConfigHelper _configHelper;
     private readonly ILogger<GameHelper> _logger;
     private readonly StateHelper _stateHelper;
@@ -25,6 +39,7 @@ public class GameHelper
     public string? ErrorMessage;
 
     private Process? _umu;
+    private DateTime _launchedAt;
 
     /// <summary>
     ///     Whether the next start still has to set up the Wine prefix, which can take minutes
@@ -118,6 +133,13 @@ public class GameHelper
                 }
             }
 
+            if (lastResult.Status == PatchResultEnum.AccessDenied && lastResult.File != null)
+            {
+                var file = Path.GetRelativePath(_configHelper.GetGamePath(), lastResult.File);
+                _logger.LogError("{file} could not be written", file);
+                ErrorMessage = string.Format(_localeHelper.Get("game_helper_error_14"), file);
+            }
+
             return false;
         }
 
@@ -176,6 +198,7 @@ public class GameHelper
 
     public bool LaunchGame()
     {
+        ErrorMessage = null;
         _logger.LogInformation("Launching game");
         _logger.LogInformation("account name: {acc}", _stateHelper.SelectedProfile?.Username);
         _logger.LogInformation("Server: {server}", _stateHelper.SelectedServer?.IpAddress);
@@ -192,6 +215,13 @@ public class GameHelper
 
         _logger.LogInformation("Valid game path: {ClientExecutable}", clientExecutable);
 
+        if (!LoaderIsInstalled() || SmartAppControlIsOn())
+        {
+            return false;
+        }
+
+        _launchedAt = DateTime.UtcNow;
+
         bool success =
             OperatingSystem.IsWindows() ? LaunchGameWindows(clientExecutable)
             : OperatingSystem.IsLinux() ? LaunchGameLinux(clientExecutable)
@@ -202,6 +232,48 @@ public class GameHelper
             return false;
         }
 
+        return true;
+    }
+
+    // Without the loader the client reaches BSG's BattlEye check and quits over a service the player never installed
+    private bool LoaderIsInstalled()
+    {
+        var loader = Path.Join(_configHelper.GetGamePath(), "version.dll");
+        if (!File.Exists(loader))
+        {
+            _logger.LogError("Could not find {loader}", loader);
+            ErrorMessage = RemovedByDefender() ?? _localeHelper.Get("game_helper_error_12");
+            return false;
+        }
+
+        var product = FileVersionInfo.GetVersionInfo(loader).ProductName;
+        if (product != LoaderProductName)
+        {
+            _logger.LogError("{loader} belongs to {product} and is not the SPT loader", loader, product);
+            ErrorMessage = _localeHelper.Get("game_helper_error_13");
+            return false;
+        }
+
+        _logger.LogInformation("Loader found: {loader}", loader);
+        return true;
+    }
+
+    // Smart App Control refuses unsigned files as they load, and the client dies without showing anything
+    private bool SmartAppControlIsOn()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return false;
+        }
+
+        using var policy = Registry.LocalMachine.OpenSubKey(SmartAppControlKey);
+        if (policy?.GetValue(SmartAppControlValue) is not int state || state != SmartAppControlEnforced)
+        {
+            return false;
+        }
+
+        _logger.LogError("Smart App Control is on and will block the client");
+        ErrorMessage = _localeHelper.Get("game_helper_error_15");
         return true;
     }
 
@@ -493,6 +565,7 @@ public class GameHelper
         if (process == null)
         {
             _logger.LogWarning("Game process was not running 12 seconds after launch");
+            ReportStartupFailure();
             return false;
         }
 
@@ -523,6 +596,150 @@ public class GameHelper
             _logger.LogInformation("Game exited with unknown code after {Uptime}", uptime);
         }
 
+        ReportStartupFailure();
         return false;
+    }
+
+    // A client that stops before it is playable leaves nothing on screen, so the logs have to say how far it got
+    private void ReportStartupFailure()
+    {
+        var gamePath = _configHelper.GetGamePath();
+
+        // BepInEx only writes once the loader, the metadata and the runtime are all up
+        if (WrittenSinceLaunch(Path.Join(gamePath, "BepInEx", "LogOutput.log")))
+        {
+            return;
+        }
+
+        // The loader writes its log before Unity reaches anything, so an older one means it never ran
+        if (!WrittenSinceLaunch(Path.Join(gamePath, "tushonka.log")))
+        {
+            _logger.LogError("The loader did not run, its log was not written");
+            ErrorMessage = RemovedByDefender() ?? _localeHelper.Get("game_helper_error_16");
+            return;
+        }
+
+        var blocked = BlockedByCodeIntegrity();
+        if (blocked != null)
+        {
+            _logger.LogError("Code Integrity blocked {file}", blocked);
+            ErrorMessage = string.Format(_localeHelper.Get("game_helper_error_17"), blocked);
+        }
+    }
+
+    private bool WrittenSinceLaunch(string path)
+    {
+        return File.Exists(path) && File.GetLastWriteTimeUtc(path) >= _launchedAt;
+    }
+
+    // Windows records the file it refused to load, which is the only place that name appears
+    private string? BlockedByCodeIntegrity()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
+        try
+        {
+            EventLogQuery query = new(CodeIntegrityLog, PathType.LogName, $"*[System[EventID={CodeIntegrityBlockEvent}]]")
+            {
+                ReverseDirection = true,
+            };
+
+            using EventLogReader reader = new(query);
+            for (var read = 0; read < CodeIntegrityEventsToRead; read++)
+            {
+                using var record = reader.ReadEvent();
+                if (record == null || record.TimeCreated < _launchedAt.ToLocalTime())
+                {
+                    return null;
+                }
+
+                var xml = record.ToXml();
+                var process = EventData(xml, "Process Name");
+                if (process == null || !process.EndsWith($"{GameProcessName}.exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var file = EventData(xml, "File Name");
+                if (file != null)
+                {
+                    return Path.GetFileName(file);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Could not read {log}: {message}", CodeIntegrityLog, ex.Message);
+        }
+
+        return null;
+    }
+
+    // Defender names the file it took and what it called a threat, which beats asking the player to go looking
+    private string? RemovedByDefender()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
+        var gamePath = _configHelper.GetGamePath();
+
+        try
+        {
+            EventLogQuery query = new(DefenderLog, PathType.LogName, $"*[System[EventID={DefenderActionEvent}]]")
+            {
+                ReverseDirection = true,
+            };
+
+            using EventLogReader reader = new(query);
+            for (var read = 0; read < DefenderEventsToRead; read++)
+            {
+                using var record = reader.ReadEvent();
+                if (record == null)
+                {
+                    return null;
+                }
+
+                var xml = record.ToXml();
+                var action = EventData(xml, "Action Name");
+                if (action != "Quarantine" && action != "Remove")
+                {
+                    continue;
+                }
+
+                // A detection that is not about a file holds a command line or a registry key instead of a path
+                var path = EventData(xml, "Path");
+                if (path == null || !path.StartsWith(DefenderFilePrefix, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                path = path[DefenderFilePrefix.Length..];
+                if (!path.StartsWith(gamePath, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var threat = EventData(xml, "Threat Name") ?? "a threat";
+                _logger.LogError("Defender took {file} as {threat}", path, threat);
+                return string.Format(_localeHelper.Get("game_helper_error_18"), Path.GetFileName(path), threat);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Could not read {log}: {message}", DefenderLog, ex.Message);
+        }
+
+        return null;
+    }
+
+    private static string? EventData(string xml, string name)
+    {
+        var match = Regex.Match(xml, $"<Data Name='{name}'>([^<]*)</Data>");
+        return match.Success ? match.Groups[1].Value : null;
     }
 }
