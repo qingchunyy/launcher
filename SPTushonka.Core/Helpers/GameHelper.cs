@@ -611,8 +611,11 @@ public class GameHelper
             return;
         }
 
-        // The loader writes its log before Unity reaches anything, so an older one means it never ran
-        if (!WrittenSinceLaunch(Path.Join(gamePath, "tushonka.log")))
+        // Either log name is accepted, but at least one must have been written since this launch
+        var loaderLogWritten =
+            WrittenSinceLaunch(Path.Join(gamePath, "tushonka.log"))
+            || WrittenSinceLaunch(Path.Join(gamePath, "spt-loader.log"));
+        if (!loaderLogWritten)
         {
             _logger.LogError("The loader did not run, its log was not written");
             ErrorMessage = RemovedByDefender() ?? _localeHelper.Get("game_helper_error_16");
